@@ -658,12 +658,67 @@ body {
   gap: 5px;
 }
 
-.his-breakdown li {
-  display: grid;
-  grid-template-columns: 118px 1fr 34px;
-  align-items: center;
-  gap: 8px;
+.his-breakdown {
+  gap: 10px;
+}
+
+.his-bd-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.his-bd-group-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
   font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.his-bd-group ul li {
+  display: grid;
+  grid-template-columns: 1fr 22px 70px 30px;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+}
+
+.his-bd-group ul li.is-zero {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.his-bd-src {
+  display: block;
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+.his-bd-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.his-h3-note {
+  float: right;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.his-warn {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+  color: #fed7aa;
+  background: rgba(249, 115, 22, 0.12);
+  border: 1px solid rgba(249, 115, 22, 0.4);
+  border-radius: 6px;
 }
 
 .his-bd-bar {
@@ -700,6 +755,12 @@ body {
 
 .his-explainer p {
   margin: 8px 0;
+}
+
+.his-explainer code {
+  background: rgba(0, 0, 0, 0.35);
+  padding: 1px 4px;
+  border-radius: 4px;
 }
 
 .his-scale,

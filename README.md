@@ -9,10 +9,10 @@ and lets you switch base styles and drop a marker to read coordinates.
 
 - Interactive pan/zoom map with multiple selectable base styles
 - **Hazard Intensity Score (HIS)** — a live 0–100 national score for how
-  intense hazardous weather is across the US right now, plus a level word
-  (Quiet → Elevated → Active → Dangerous → Outbreak → Historic). Shown as a pill
-  in the header; click it for the drivers, 1-hour change, 24-hour trend and a
-  per-hazard breakdown.
+  much is going on across the US right now, covering wildfires, severe weather
+  and disaster events, plus a level word (Quiet → Elevated → Active →
+  Dangerous → Extreme → Historic). Shown as a pill in the header; click it for
+  the drivers, 1-hour change, 24-hour trend and a per-hazard checklist.
 - Click anywhere to drop a marker and read its latitude/longitude
 - **Live weather-warnings overlay** — toggle on real-time National Weather
   Service (NWS) warning perimeters across the US, color-coded by severity, that
@@ -159,70 +159,117 @@ Netlify dashboard:
 ## Hazard Intensity Score
 
 The header pill shows the **Hazard Intensity Score (HIS)**: one number for how
-much hazardous weather is on the map across the US right now, and a level word
-for what kind of moment it is. The concept follows the national "weather
-intensity" scores used by live storm coverage, but the weights, levels and
-code here are our own, and everything is computed in the browser from free,
-key-less feeds (no server, no API key):
+much is going on across the US right now, and a level word for what kind of
+moment it is. The concept follows the national "weather intensity" scores used
+by live storm coverage, but it is broadened to everything the team tracks, and
+the weights, levels and code are our own. Everything is computed in the
+browser from free, key-less feeds. There is no server and no API key.
 
-- **NWS active alerts** (`api.weather.gov/alerts/active`): every land-based
-  warning, watch and advisory, including tropical and fire-weather products.
-  Marine-only alerts are excluded.
-- **Local storm reports from the last 3 hours** (Iowa Environmental Mesonet
-  `lsr.geojson`). These are optional: if the feed is down, the score is still
-  computed from alerts and the card says reports are unavailable.
+### What it covers
+
+| Group | Hazard | How it's detected |
+| ----- | ------ | ----------------- |
+| Wildfires | Emerging wildfires | NIFC WFIGS: wildfires discovered in the last 24 h, plus older sub-300-acre fires that are still active/extreme |
+| | Large wildfires | NIFC WFIGS: wildfires of 300+ acres older than 24 h |
+| | WUI incidents | NWS Fire Warnings and fire-related Evacuation Immediate / Shelter in Place, plus an **inferred** signal: an uncontained, spreading or 100+ acre fire that started on private, county, city or state land |
+| | Prescribed fire escapes | **Inferred**: wildfire records whose cause/name mentions RX, prescribed or escaped, or RX burns gone active/extreme with a Type 1–3 incident |
+| | Fire weather | Red Flag Warnings, Fire Weather Watches |
+| Severe weather | Tornadoes | Tornado warnings/watches (observed, PDS, emergency tags) + tornado reports |
+| | Severe thunderstorms | Severe thunderstorm warnings/watches, Extreme Wind Warnings + hail/wind reports |
+| | Flash flooding | Flash flood warnings/watches + flash flood reports |
+| | Hurricanes | Hurricane, tropical storm, typhoon and storm-surge alerts |
+| | Winter storms | Blizzard, ice storm, winter storm, lake-effect, snow squall, extreme cold alerts |
+| | Derechos | **Inferred**: 30+ damaging-wind reports in 3 h with 5+ at 75 mph or more, or "derecho" in severe-storm text |
+| | Other weather | Wind, heat, ordinary river/coastal flooding, dust, etc. |
+| Disaster events | Major flooding | Flood warnings where NWS says "Major flooding is occurring/forecast", and flash flood emergencies |
+| | Earthquakes & tsunamis | USGS past-day M3.5+ in the US and territories (magnitude, age, PAGER alert) + NWS tsunami alerts |
+| | Hazmat incidents | NWS Hazardous Materials / Radiological / Nuclear Power Plant warnings, chemical shelter-in-place + logged |
+| | Search & rescue | **Logged only**: no public real-time feed exists |
+| | Public safety incidents | NWS Civil Danger, Civil Emergency, Evacuation Immediate, Law Enforcement, Local Area Emergency, 911 outage + logged |
+
+Every hazard is listed on the card even at zero, with its source. For
+"inferred" or "logged only" hazards, a zero is **not** proof that nothing is
+happening.
+
+### Logging incidents by hand
+
+For search & rescue, and for anything the feeds miss, edit
+[`public/incidents.json`](public/incidents.json). The site serves it as-is,
+and a redeploy picks it up:
+
+```json
+{
+  "incidents": [
+    {
+      "hazard": "sar",
+      "title": "Missing climbers, Longs Peak",
+      "state": "CO",
+      "severity": 3,
+      "expires": "2026-12-10T00:00:00Z"
+    }
+  ]
+}
+```
+
+`hazard` is any id from the table in `src/hazardScore.js` (`sar`,
+`public_safety`, `hazmat`, `fire_wui`, `fire_rx_escape`, …). `severity` runs
+from 1 (minor) to 5 (catastrophic) and is worth 2 / 5 / 12 / 25 / 50 points;
+severity 3+ also raises the level. Entries past `expires` are ignored.
 
 ### The number
 
-Each alert earns points:
+Each alert, fire, earthquake, storm report and logged incident earns points.
+Some examples:
 
-`points = base weight (by event) × damage-threat multiplier × coverage × time`
+- **NWS alerts:** `base weight × damage-threat tags × coverage × time`. A
+  tornado warning is worth 10; a PDS tornado warning ×2 and a tornado emergency
+  ×4. A major flood warning is ×5. Coverage is `1 + 0.5·log2(zones)`.
+  Short-fuse warnings fade to 55% as they near expiry.
+- **Wildfires:** emerging fires earn `0.5 + 1.5·log10(1 + acres/10)`; large
+  fires earn `2·log10(acres/100) × uncontained share`. Both are multiplied by
+  fire behavior (Extreme ×3, Active ×1.8) and incident complexity (Type 1 ×3,
+  Type 2 ×2, Type 3 ×1.4). WUI fires get ×1.5; prescribed fire escapes get
+  ×2. Fully contained fires and complex children are skipped.
+- **Earthquakes:** `0.5 × 4^(M − 3.5)` (M4.5 ≈ 2, M5.5 ≈ 8, M6.5 ≈ 32), plus
+  20/60/150 for a yellow/orange/red PAGER alert, fading over 24 h.
 
-- **Base weight** comes from the event type (e.g. Tornado Warning 10, Extreme
-  Wind Warning 25, Hurricane Warning 20, Red Flag Warning 3, Wind Advisory 0.3).
-  Event types not in the table fall back to a small weight by NWS severity.
-- **Damage-threat tags** escalate an alert: an observed tornado ×1.5, a PDS
-  tornado warning ×2, a tornado emergency ×4, a destructive severe thunderstorm
-  ×3, a flash flood emergency ×6, and a PDS tornado watch or Red Flag ×2.
-- **Coverage** is `1 + 0.5·log2(zones)`, capped at 4.
-- **Time**: short-fuse storm warnings fade to 55% as they near expiry, so the
-  number moves even when the map doesn't. Alerts that start later count for
-  less the further out they begin.
-
-Storm reports add points too (tornado 8, hail of 2 in or more 2, wind of
-75 mph or more 2, flash flood 1.5, and so on). The total is mapped onto 0–100
-with `100·(1 − e^(−points/400))`, so the score approaches 100 only on historic
-days. Read it as a gauge, not a ratio: 40 isn't twice as bad as 20.
+The total is mapped onto 0–100 with `100·(1 − e^(−points/400))`, so the score
+approaches 100 only on historic days. Read it as a gauge, not a ratio: 40
+isn't twice as bad as 20.
 
 ### The level
 
-The level comes from **what** is on the map, not from the number. A single
-rural tornado warning can be a low number and still read **Dangerous**.
+The level comes from **what** is happening, not from the number.
 
-| Level | Triggered by |
-| ----- | ------------ |
+| Level | Triggered by (any of) |
+| ----- | --------------------- |
 | Quiet | Nothing significant |
-| Elevated | Any severe, tornado, flash-flood, tropical or winter watch; Red Flag Warning; winter storm or extreme heat/cold warning |
-| Active | Severe thunderstorm, flash flood, blizzard, ice storm, tropical storm or dust storm warnings, or 15+ significant alerts |
-| Dangerous | Tornado, extreme wind, destructive severe thunderstorm, flash flood emergency, hurricane, storm surge, tsunami, Fire Warning or PDS Red Flag |
-| Outbreak | 10+ tornado warnings, 3+ PDS/emergency tornado warnings, 10+ tornado reports in 3 h, or any tornado emergency |
-| Historic | Tornado emergency, 2+ flash flood emergencies or an extreme wind warning with a score of 60 or more, or an outbreak with a score of 97 or more |
+| Elevated | Severe/tornado/flash-flood/tropical/winter watches, Red Flag Warnings, a new fire of 100+ ac or actively spreading, an M4.5+ earthquake |
+| Active | Severe thunderstorm, flash flood, blizzard or tropical storm warnings; major flooding; a 1,000+ ac new fire or a 10,000+ ac / Type 1 large fire under 50% contained; a WUI fire or prescribed fire escape; an M5+ quake; law-enforcement or civil emergency messages; 15+ significant items |
+| Dangerous | Tornado, extreme wind, destructive thunderstorm, hurricane, storm surge or tsunami warnings; a flash flood emergency; a possible derecho; an NWS Fire Warning or PDS Red Flag; a new fire of 10,000+ ac or with extreme behavior; a 100,000+ ac fire under 50% contained; an M6+ quake or PAGER orange; hazmat, shelter-in-place, evacuation or civil danger warnings |
+| Extreme | A tornado emergency; 10+ tornado warnings, 3+ PDS tornado warnings or 10+ tornado reports; PAGER red; or **3+ life-threatening events across at least 2 hazard groups** (e.g. a WUI fire and a tornado outbreak at once) |
+| Historic | A tornado emergency, 2+ flash flood emergencies or an extreme wind warning with a score of 60+; PAGER red; or Extreme with a score of 97+ |
+
+Logged incidents set the level by severity: 2 → Elevated, 3 → Active,
+4 → Dangerous, 5 → Extreme.
 
 ### Behavior
 
 The score refreshes every 2 minutes. Readings are kept in `localStorage` for
 24 hours to draw the trend sparkline and the 1-hour change. If the latest
 reading is more than 5 minutes old, the score shows as **unavailable**, never
-as zero.
+as zero. NWS alerts are required. If another feed fails, the score is computed
+without it and the card says which feed is missing.
 
 The scoring code (`src/hazardScore.js`) is pure, with no DOM access or fetch
 calls inside the scoring functions, so it can be run in Node against saved
-data for tuning. Not yet included: radar-derived storm structure (rotation,
-lightning) and population weighting. Coverage currently uses zone count as a
-stand-in for population.
+data for tuning. Not yet included: radar-derived storm structure, population
+weighting (zone count stands in), tropical systems before NWS issues alerts
+(the NHC feed blocks browser requests), and real structure-threat data for WUI
+(not in the public WFIGS feed).
 
 > HIS is national context, not a local forecast or a safety tool. Always follow
-> official NWS warnings and local officials.
+> official warnings, incident information and local officials.
 
 ## NEXRAD Level 2 radar
 
@@ -320,6 +367,7 @@ street and place labels stay readable on top.
 | `index.html`     | Page markup and Vite entry point                    |
 | `src/main.js`    | Map initialization, controls, marker handling       |
 | `src/hazardScore.js` | Hazard Intensity Score: data fetch + pure scoring logic |
+| `public/incidents.json` | Team-logged incidents counted in the score (SAR etc.) |
 | `src/hazardScorePanel.js` | Hazard Intensity Score header pill and detail card |
 | `src/weatherWarnings.js` | Live NWS weather-warnings overlay (fetch + layers) |
 | `src/radar.js`   | NEXRAD Level 2 radar overlay (stations, fetch, product control) |

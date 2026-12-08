@@ -8,7 +8,7 @@
 // never as zero.
 
 import {
-  CATEGORIES,
+  GROUPS,
   LEVELS,
   SATURATION_K,
   fetchHazardScore,
@@ -56,6 +56,8 @@ function scoreAgo(minutes) {
   }
   return best && Math.abs(best.t - target) <= 10 * 60000 ? best.s : null;
 }
+
+const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const isFresh = () => latest && Date.now() - latest.updatedMs <= STALE_MS;
 
@@ -139,7 +141,7 @@ function renderCard(card) {
     return;
   }
 
-  const { score, level, reasons, breakdown, raw, counts, reportsAvailable, updatedMs } = latest;
+  const { score, level, reasons, hazards, groups, raw, counts, sources, updatedMs } = latest;
   const ago = scoreAgo(60);
   const change = ago === null ? null : score - ago;
   const changeHtml =
@@ -149,22 +151,47 @@ function renderCard(card) {
           ${change > 0.05 ? "▲" : change < -0.05 ? "▼" : "■"} ${Math.abs(change).toFixed(1)} in the last hour
         </span>`;
 
-  const rows = CATEGORIES.map((c) => ({ ...c, pts: breakdown[c.id] || 0 }))
-    .filter((c) => c.pts > 0.05)
-    .sort((a, b) => b.pts - a.pts);
-  const maxPts = Math.max(1, ...rows.map((r) => r.pts));
-  const breakdownHtml = rows.length
-    ? rows
-        .map(
-          (r) => `
-        <li>
-          <span class="his-bd-name">${escapeHtml(r.name)}</span>
-          <span class="his-bd-bar"><span style="width:${((r.pts / maxPts) * 100).toFixed(1)}%;background:${level.color}"></span></span>
-          <span class="his-bd-pct">${Math.round((r.pts / raw) * 100)}%</span>
-        </li>`
-        )
-        .join("")
-    : `<li class="his-muted">No hazards contributing.</li>`;
+  // Every tracked hazard is listed, even at zero, so the card doubles as a
+  // checklist. Bars are scaled to the biggest hazard; % is share of the score.
+  const maxPts = Math.max(
+    1,
+    ...Object.values(hazards).map((h) => h.points)
+  );
+  const pct = (pts) => (raw > 0 ? Math.round((pts / raw) * 100) : 0);
+  const breakdownHtml = GROUPS.map((g) => {
+    const rowsHtml = g.hazards
+      .map((h) => {
+        const v = hazards[h.id];
+        const active = v.points > 0.05;
+        const n = v.count + v.reports;
+        return `
+          <li class="${active ? "" : "is-zero"}">
+            <span class="his-bd-name">${escapeHtml(h.name)}
+              <span class="his-bd-src">${escapeHtml(h.source)}</span></span>
+            <span class="his-bd-count">${n || "–"}</span>
+            <span class="his-bd-bar"><span style="width:${((v.points / maxPts) * 100).toFixed(1)}%;background:${level.color}"></span></span>
+            <span class="his-bd-pct">${active ? `${pct(v.points)}%` : ""}</span>
+          </li>`;
+      })
+      .join("");
+    return `
+      <li class="his-bd-group">
+        <div class="his-bd-group-head">
+          <span>${escapeHtml(g.name)}</span><span>${pct(groups[g.id])}%</span>
+        </div>
+        <ul>${rowsHtml}</ul>
+      </li>`;
+  }).join("");
+
+  const feedNames = {
+    reports: "storm reports",
+    fires: "NIFC wildfire incidents",
+    quakes: "USGS earthquakes",
+    logged: "team-logged incidents",
+  };
+  const missing = Object.entries(feedNames)
+    .filter(([k]) => !sources[k])
+    .map(([, name]) => name);
 
   const scaleHtml = LEVELS.map(
     (l) => `
@@ -202,41 +229,58 @@ function renderCard(card) {
     <h3>Trend (24 h)</h3>
     ${sparkline(history, level.color)}
 
-    <h3>By hazard</h3>
+    <h3>By hazard <span class="his-h3-note">count · share of score</span></h3>
     <ul class="his-breakdown">${breakdownHtml}</ul>
     <p class="his-muted his-small">
-      ${counts.alerts} land-based NWS alerts${
-        reportsAvailable ? ` · ${counts.reports} storm reports (3 h)` : " · storm reports unavailable"
-      }
+      ${n(counts.alerts, "NWS alert")} · ${n(counts.fires, "wildfire incident")} ·
+      ${n(counts.quakes, "earthquake")} · ${n(counts.reports, "storm report")} (3 h) ·
+      ${counts.logged} team-logged
     </p>
+    ${
+      missing.length
+        ? `<p class="his-warn">Unavailable right now: ${escapeHtml(missing.join(", "))}. The score is computed without them.</p>`
+        : ""
+    }
 
     <details class="his-explainer">
       <summary>How the score works</summary>
-      <p><strong>The number</strong> (0–100) is how much hazardous weather is on
-      the map across the US right now. <strong>The level</strong> is what kind of
-      moment it is, set from the warnings on the map — not from the number. A
-      single rural tornado warning can read low and still say Dangerous. Read
-      them together, never as a ratio: 40 isn't twice as bad as 20.</p>
+      <p><strong>The number</strong> (0–100) is how much is going on across the
+      US right now: wildfires, severe weather and disaster events.
+      <strong>The level</strong> is what kind of moment it is, set from what is
+      happening — not from the number. A single tornado warning or Fire Warning
+      can read low and still say Dangerous. Read them together, never as a
+      ratio: 40 isn't twice as bad as 20.</p>
       <ul class="his-scale">${scaleHtml}</ul>
       <p><strong>What goes in</strong></p>
       <ul class="his-factors">
-        <li><strong>NWS warnings, watches &amp; advisories</strong> — each scored by
-          hazard type, damage-threat tags (PDS, emergency, destructive), how many
-          zones it covers, and time left. Short-fuse storm warnings count for less
-          as they age, so the number moves even when the map doesn't.</li>
-        <li><strong>Local storm reports</strong> from the last 3 hours (tornado,
-          large hail, damaging wind, flash flooding, wildfire).</li>
-        <li><strong>Tropical systems</strong> through hurricane, tropical storm and
-          storm-surge alerts for the US and its territories.</li>
-        <li><strong>Fire weather</strong> — Red Flag and Fire Warnings carry extra
-          weight for wildfire operations.</li>
+        <li><strong>Wildfires</strong> (NIFC WFIGS) — fires discovered in the last
+          24 h are <em>emerging</em>; older fires of 300+ acres are <em>large</em>.
+          Weighted by acres, containment, fire behavior and incident complexity.
+          Prescribed burns count only if they show signs of escape.
+          <em>WUI</em> = NWS Fire Warnings and wildfire evacuations, plus
+          uncontained, spreading fires that started on private or local land
+          (inferred).</li>
+        <li><strong>NWS warnings, watches &amp; advisories</strong> — scored by type,
+          damage-threat tags (PDS, emergency, destructive), zones covered and time
+          left. Short-fuse warnings fade as they age. Civil alerts (hazmat,
+          shelter in place, evacuation, civil danger) feed the disaster group.</li>
+        <li><strong>Storm reports</strong> from the last 3 hours. A burst of
+          damaging-wind reports (30+ with 5+ at 75 mph or more) or
+          "derecho" in warning text flags a <em>possible derecho</em>.</li>
+        <li><strong>Major flooding</strong> — flood warnings where NWS says major
+          flooding is occurring or forecast, and flash flood emergencies.</li>
+        <li><strong>Earthquakes</strong> (USGS, past 24 h, US &amp; territories,
+          M3.5+) — weighted by magnitude, age and PAGER impact alert.</li>
+        <li><strong>Team-logged incidents</strong> from <code>incidents.json</code> —
+          for search &amp; rescue and anything else without a public feed.</li>
       </ul>
-      <p class="his-muted">Marine-only alerts are left out. Points are summed and
+      <p class="his-muted">"Inferred" and "logged only" sources mean a zero is
+      not proof of none. Marine-only alerts are left out. Points are summed and
       mapped with 100·(1 − e<sup>−points/${SATURATION_K}</sup>), so the score
       approaches 100 only on historic days.</p>
       <p class="his-muted"><strong>Not a local forecast or safety tool.</strong> A
-      low national score doesn't mean your county is safe. Always follow official
-      NWS warnings and local officials.</p>
+      low national score doesn't mean your area is safe. Always follow official
+      warnings, incident information and local officials.</p>
     </details>`;
 }
 

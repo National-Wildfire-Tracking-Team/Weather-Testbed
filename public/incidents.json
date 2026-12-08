@@ -1,0 +1,4 @@
+{
+  "_readme": "Team-logged incidents counted in the Hazard Intensity Score. Use for hazards with no public feed (search & rescue, public safety, hazmat) or anything the feeds miss. hazard: one of fire_emerging, fire_large, fire_wui, fire_rx_escape, fire_weather, tornado, tstorm, flash_flood, hurricane, winter, derecho, other_wx, major_flood, earthquake, hazmat, sar, public_safety. severity: 1 (minor) to 5 (catastrophic). expires: ISO time; past entries are ignored. Example: {\"hazard\": \"sar\", \"title\": \"Missing hikers, Rocky Mountain NP\", \"state\": \"CO\", \"severity\": 3, \"expires\": \"2026-12-10T00:00:00Z\"}",
+  "incidents": []
+}
