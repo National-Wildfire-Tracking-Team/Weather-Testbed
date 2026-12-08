@@ -9,7 +9,35 @@
     <header class="app-header">
       <h1>Weather Testbed</h1>
       <p class="subtitle">Simple map test — powered by Mapbox GL JS</p>
+
+      <button
+        type="button"
+        class="his-pill"
+        id="his-pill"
+        aria-expanded="false"
+        aria-controls="his-card"
+        aria-label="Hazard Intensity Score loading"
+      >
+        <span class="his-pill-dot" aria-hidden="true"></span>
+        <span class="his-pill-label">HIS</span>
+        <span class="his-pill-value">—</span>
+        <span class="his-pill-word">Loading</span>
+      </button>
     </header>
+
+    <section
+      class="his-card"
+      id="his-card"
+      aria-labelledby="his-card-title"
+      hidden
+    >
+      <div class="his-card-head">
+        <h2 id="his-card-title">Hazard Intensity Score</h2>
+        <button type="button" class="his-close" aria-label="Close">&times;</button>
+      </div>
+      <p class="his-sub">How intense hazardous weather is across the US right now</p>
+      <div class="his-card-body" aria-live="polite"></div>
+    </section>
 
     <div id="map"></div>
 

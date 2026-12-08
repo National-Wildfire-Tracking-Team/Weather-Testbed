@@ -13,11 +13,16 @@ import {
   reapplyRadar,
   radarStatusToControl,
 } from "./radar.js";
+import { initHazardScore } from "./hazardScorePanel.js";
 
 const token = CONFIG.MAPBOX_TOKEN;
 const center = CONFIG.INITIAL_CENTER || [-98.35, 39.5];
 const zoom = CONFIG.INITIAL_ZOOM || 3.5;
 const style = CONFIG.DEFAULT_STYLE || "mapbox://styles/mapbox/outdoors-v12";
+
+// The Hazard Intensity Score only needs public weather data, not Mapbox, so
+// start it before (and regardless of) the map token check.
+initHazardScore();
 
 const warning = document.getElementById("token-warning");
 const coordsDisplay = document.getElementById("coords-display");

@@ -8,6 +8,11 @@ and lets you switch base styles and drop a marker to read coordinates.
 ## Features
 
 - Interactive pan/zoom map with multiple selectable base styles
+- **Hazard Intensity Score (HIS)** — a live 0–100 national score for how
+  intense hazardous weather is across the US right now, plus a level word
+  (Quiet → Elevated → Active → Dangerous → Outbreak → Historic). Shown as a pill
+  in the header; click it for the drivers, 1-hour change, 24-hour trend and a
+  per-hazard breakdown.
 - Click anywhere to drop a marker and read its latitude/longitude
 - **Live weather-warnings overlay** — toggle on real-time National Weather
   Service (NWS) warning perimeters across the US, color-coded by severity, that
@@ -151,6 +156,74 @@ Netlify dashboard:
 - **Clear your browser cache / try an incognito window.** A cached 404 can
   persist after the fix is deployed.
 
+## Hazard Intensity Score
+
+The header pill shows the **Hazard Intensity Score (HIS)**: one number for how
+much hazardous weather is on the map across the US right now, and a level word
+for what kind of moment it is. The concept follows the national "weather
+intensity" scores used by live storm coverage, but the weights, levels and
+code here are our own, and everything is computed in the browser from free,
+key-less feeds (no server, no API key):
+
+- **NWS active alerts** (`api.weather.gov/alerts/active`): every land-based
+  warning, watch and advisory, including tropical and fire-weather products.
+  Marine-only alerts are excluded.
+- **Local storm reports from the last 3 hours** (Iowa Environmental Mesonet
+  `lsr.geojson`). These are optional: if the feed is down, the score is still
+  computed from alerts and the card says reports are unavailable.
+
+### The number
+
+Each alert earns points:
+
+`points = base weight (by event) × damage-threat multiplier × coverage × time`
+
+- **Base weight** comes from the event type (e.g. Tornado Warning 10, Extreme
+  Wind Warning 25, Hurricane Warning 20, Red Flag Warning 3, Wind Advisory 0.3).
+  Event types not in the table fall back to a small weight by NWS severity.
+- **Damage-threat tags** escalate an alert: an observed tornado ×1.5, a PDS
+  tornado warning ×2, a tornado emergency ×4, a destructive severe thunderstorm
+  ×3, a flash flood emergency ×6, and a PDS tornado watch or Red Flag ×2.
+- **Coverage** is `1 + 0.5·log2(zones)`, capped at 4.
+- **Time**: short-fuse storm warnings fade to 55% as they near expiry, so the
+  number moves even when the map doesn't. Alerts that start later count for
+  less the further out they begin.
+
+Storm reports add points too (tornado 8, hail of 2 in or more 2, wind of
+75 mph or more 2, flash flood 1.5, and so on). The total is mapped onto 0–100
+with `100·(1 − e^(−points/400))`, so the score approaches 100 only on historic
+days. Read it as a gauge, not a ratio: 40 isn't twice as bad as 20.
+
+### The level
+
+The level comes from **what** is on the map, not from the number. A single
+rural tornado warning can be a low number and still read **Dangerous**.
+
+| Level | Triggered by |
+| ----- | ------------ |
+| Quiet | Nothing significant |
+| Elevated | Any severe, tornado, flash-flood, tropical or winter watch; Red Flag Warning; winter storm or extreme heat/cold warning |
+| Active | Severe thunderstorm, flash flood, blizzard, ice storm, tropical storm or dust storm warnings, or 15+ significant alerts |
+| Dangerous | Tornado, extreme wind, destructive severe thunderstorm, flash flood emergency, hurricane, storm surge, tsunami, Fire Warning or PDS Red Flag |
+| Outbreak | 10+ tornado warnings, 3+ PDS/emergency tornado warnings, 10+ tornado reports in 3 h, or any tornado emergency |
+| Historic | Tornado emergency, 2+ flash flood emergencies or an extreme wind warning with a score of 60 or more, or an outbreak with a score of 97 or more |
+
+### Behavior
+
+The score refreshes every 2 minutes. Readings are kept in `localStorage` for
+24 hours to draw the trend sparkline and the 1-hour change. If the latest
+reading is more than 5 minutes old, the score shows as **unavailable**, never
+as zero.
+
+The scoring code (`src/hazardScore.js`) is pure, with no DOM access or fetch
+calls inside the scoring functions, so it can be run in Node against saved
+data for tuning. Not yet included: radar-derived storm structure (rotation,
+lightning) and population weighting. Coverage currently uses zone count as a
+stand-in for population.
+
+> HIS is national context, not a local forecast or a safety tool. Always follow
+> official NWS warnings and local officials.
+
 ## NEXRAD Level 2 radar
 
 Toggling **Radar (NEXRAD Level 2)** in the sidebar plots every WSR-88D radar
@@ -246,6 +319,8 @@ street and place labels stay readable on top.
 | ---------------- | --------------------------------------------------- |
 | `index.html`     | Page markup and Vite entry point                    |
 | `src/main.js`    | Map initialization, controls, marker handling       |
+| `src/hazardScore.js` | Hazard Intensity Score: data fetch + pure scoring logic |
+| `src/hazardScorePanel.js` | Hazard Intensity Score header pill and detail card |
 | `src/weatherWarnings.js` | Live NWS weather-warnings overlay (fetch + layers) |
 | `src/radar.js`   | NEXRAD Level 2 radar overlay (stations, fetch, product control) |
 | `src/radarRender.js` | Renders a polar radar sweep to an RGBA image + color ramps |
